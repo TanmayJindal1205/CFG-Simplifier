@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CFG Simplifier — Grammar Transformation Tool</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,700;1,400&family=Playfair+Display:wght@700;900&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,400&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg:        #080c14;
+      --surface:   #0f1520;
+      --surface2:  #161e2e;
+      --border:    #1e2d47;
+      --text:      #c8d4e8;
+      --text-dim:  #5a7090;
+      --amber:     #f5a623;
+      --amber-dim: #a06810;
+      --green:     #3ddc84;
+      --red:       #ff6b6b;
+      --blue:      #5b9cf6;
+      --purple:    #a78bfa;
+      --mono:      'JetBrains Mono', monospace;
+      --serif:     'Playfair Display', serif;
+      --sans:      'DM Sans', sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Subtle grid background */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 44px 44px;
+      opacity: 0.22;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Radial glow at top */
+    body::after {
+      content: '';
+      position: fixed;
+      top: -200px; left: 50%; transform: translateX(-50%);
+      width: 800px; height: 500px;
+      background: radial-gradient(ellipse at center, rgba(91,156,246,0.07) 0%, transparent 70%);
+      pointer-events: none; z-index: 0;
+    }
+
+    .container {
+      position: relative; z-index: 1;
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: 0 28px;
+    }
+
+    /* ── HEADER ── */
+    header {
+      padding: 44px 0 36px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 44px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .header-left {}
+    .header-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(245,166,35,0.08);
+      border: 1px solid var(--amber-dim);
+      color: var(--amber);
+      font-family: var(--mono);
+      font-size: 10px; letter-spacing: 2.5px; text-transform: uppercase;
+      padding: 5px 13px; border-radius: 3px; margin-bottom: 18px;
+    }
+    .header-badge::before {
+      content: '';
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--amber);
+      animation: dot-pulse 2.5s ease-in-out infinite;
+    }
+    @keyframes dot-pulse {
+      0%,100% { opacity:1; transform:scale(1); }
+      50% { opacity:0.4; transform:scale(0.7); }
+    }
+    header h1 {
+      font-family: var(--serif);
+      font-size: clamp(34px, 4.5vw, 56px);
+      font-weight: 900;
+      color: #fff;
+      line-height: 1.1;
+      letter-spacing: -1px;
+    }
+    header h1 em { color: var(--amber); font-style: normal; }
+    header p {
+      margin-top: 12px;
+      color: var(--text-dim);
+      font-size: 14.5px;
+      max-width: 560px;
+      line-height: 1.65;
+    }
+    .header-steps {
+      display: flex; flex-direction: column; gap: 8px;
+      flex-shrink: 0;
+    }
+    .hstep {
+      display: flex; align-items: center; gap: 10px;
+      font-family: var(--mono); font-size: 11.5px;
+      color: var(--text-dim);
+    }
+    .hstep-dot {
+      width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+    }
+
+    /* ── LAYOUT ── */
+    .layout {
+      display: grid;
+      grid-template-columns: 370px 1fr;
+      gap: 32px;
+      align-items: start;
+    }
+    @media (max-width: 920px) { .layout { grid-template-columns: 1fr; } }
+
+    .sticky-panel { position: sticky; top: 24px; }
+
+    /* ── PANEL ── */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface2);
+    }
+    .panel-title {
+      font-family: var(--mono);
+      font-size: 10px; letter-spacing: 2.5px; text-transform: uppercase;
+      color: var(--amber);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .panel-body { padding: 22px; }
+
+    /* ── FORM ── */
+    .form-group { margin-bottom: 22px; }
+    label {
+      display: block;
+      font-family: var(--mono);
+      font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 8px;
+    }
+    input[type="text"], textarea {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13.5px;
+      padding: 10px 14px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      resize: vertical;
+      line-height: 1.7;
+    }
+    input[type="text"]:focus, textarea:focus {
+      border-color: var(--amber);
+      box-shadow: 0 0 0 3px rgba(245,166,35,0.08);
+    }
+    textarea { min-height: 210px; }
+    .hint {
+      margin-top: 9px;
+      font-size: 11.5px;
+      color: var(--text-dim);
+      line-height: 1.6;
+    }
+    .hint code { color: var(--amber); font-family: var(--mono); }
+    .hint code.eps { color: var(--purple); }
+
+    /* ── BUTTONS ── */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 5px;
+      font-family: var(--mono);
+      font-size: 13px; font-weight: 600;
+      cursor: pointer; border: none;
+      transition: all 0.18s;
+      letter-spacing: 0.4px;
+      width: 100%;
+    }
+    .btn-primary {
+      background: var(--amber); color: #0a0a0a;
+      padding: 13px 20px; font-size: 13.5px;
+    }
+    .btn-primary:hover {
+      background: #ffc44a;
+      transform: translateY(-1px);
+      box-shadow: 0 6px 24px rgba(245,166,35,0.28);
+    }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+      margin-top: 9px; font-size: 12px;
+    }
+    .btn-ghost:hover { border-color: var(--text-dim); color: var(--text); }
+
+    /* ── STEPS CONTAINER ── */
+    .steps-container { display: flex; flex-direction: column; gap: 20px; }
+
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      animation: slide-in 0.38s cubic-bezier(0.22,1,0.36,1) forwards;
+      opacity: 0; transform: translateY(18px);
+    }
+    .step-card:nth-child(1) { animation-delay: 0.04s; }
+    .step-card:nth-child(2) { animation-delay: 0.10s; }
+    .step-card:nth-child(3) { animation-delay: 0.17s; }
+    .step-card:nth-child(4) { animation-delay: 0.24s; }
+    .step-card:nth-child(5) { animation-delay: 0.31s; }
+    .step-card:nth-child(6) { animation-delay: 0.38s; }
+
+    @keyframes slide-in {
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .step-header {
+      display: flex; align-items: center; gap: 14px;
+      padding: 16px 22px;
+      background: var(--surface2);
+      border-bottom: 1px solid transparent;
+      cursor: pointer; user-select: none;
+      transition: background 0.15s;
+    }
+    .step-header:hover { background: #192030; }
+    .step-header.open { border-bottom-color: var(--border); }
+
+    .step-num {
+      width: 34px; height: 34px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--mono); font-size: 13px; font-weight: 700;
+      flex-shrink: 0;
+    }
+    .num-amber  { background:rgba(245,166,35,0.12);  color:var(--amber);  border:1px solid rgba(245,166,35,0.3); }
+    .num-green  { background:rgba(61,220,132,0.10);  color:var(--green);  border:1px solid rgba(61,220,132,0.25); }
+    .num-blue   { background:rgba(91,156,246,0.10);  color:var(--blue);   border:1px solid rgba(91,156,246,0.25); }
+    .num-purple { background:rgba(167,139,250,0.10); color:var(--purple); border:1px solid rgba(167,139,250,0.25); }
+
+    .step-info { flex: 1; min-width: 0; }
+    .step-info h3 { font-family: var(--sans); font-weight: 500; font-size: 15px; color: #fff; }
+    .step-info p  { font-size: 12px; color: var(--text-dim); margin-top: 2px; line-height: 1.4; }
+
+    .step-chevron {
+      color: var(--text-dim); font-size: 16px;
+      transition: transform 0.22s; flex-shrink: 0;
+    }
+    .step-chevron.open { transform: rotate(180deg); }
+
+    .step-body { padding: 22px; display: none; }
+    .step-body.open { display: block; }
+
+    /* ── GRAMMAR BOX ── */
+    .grammar-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px 20px;
+      font-family: var(--mono); font-size: 13.5px;
+      line-height: 2.1;
+    }
+    .grammar-box.before { border-left: 3px solid rgba(255,107,107,0.4); }
+    .grammar-box.after  { border-left: 3px solid rgba(61,220,132,0.5); }
+    .grammar-box.final  { border-left: 3px solid var(--amber); }
+
+    .prod-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px; }
+    .s-nt       { color: var(--blue);   font-weight: 700; }
+    .s-arrow    { color: var(--text-dim); }
+    .s-term     { color: var(--amber); }
+    .s-eps      { color: var(--purple); font-style: italic; }
+    .s-new      { color: var(--green); }
+    .s-removed  { color: var(--red); text-decoration: line-through; opacity: 0.55; }
+    .s-same     { color: var(--text); }
+
+    /* ── TAGS ── */
+    .tag-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tag {
+      font-family: var(--mono); font-size: 11.5px;
+      padding: 4px 10px; border-radius: 4px;
+      display: inline-flex; align-items: center; gap: 5px;
+      white-space: nowrap;
+    }
+    .t-green  { background:rgba(61,220,132,0.08);  color:var(--green);  border:1px solid rgba(61,220,132,0.2);  }
+    .t-red    { background:rgba(255,107,107,0.08); color:var(--red);    border:1px solid rgba(255,107,107,0.2); }
+    .t-blue   { background:rgba(91,156,246,0.08);  color:var(--blue);   border:1px solid rgba(91,156,246,0.2);  }
+    .t-amber  { background:rgba(245,166,35,0.08);  color:var(--amber);  border:1px solid rgba(245,166,35,0.2);  }
+    .t-purple { background:rgba(167,139,250,0.08); color:var(--purple); border:1px solid rgba(167,139,250,0.2); }
+    .t-dim    { background:rgba(90,112,144,0.1);   color:var(--text-dim);border:1px solid rgba(90,112,144,0.2); }
+
+    /* ── SET BOX ── */
+    .set-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 16px;
+      font-family: var(--mono); font-size: 12.5px;
+      margin-bottom: 16px;
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .set-label {
+      color: var(--text-dim); font-size: 10px;
+      letter-spacing: 1.5px; text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    /* ── EXPLANATION ── */
+    .explanation {
+      background: rgba(91,156,246,0.05);
+      border: 1px solid rgba(91,156,246,0.12);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-size: 13px; color: var(--text-dim);
+      line-height: 1.75; margin-bottom: 18px;
+    }
+    .explanation strong { color: var(--blue); }
+
+    /* ── COMPARE GRID ── */
+    .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 700px) { .compare-grid { grid-template-columns: 1fr; } }
+    .compare-label {
+      font-family: var(--mono); font-size: 10px;
+      letter-spacing: 2px; text-transform: uppercase;
+      color: var(--text-dim); margin-bottom: 8px;
+    }
+
+    /* ── DIVIDER ── */
+    .divider {
+      display: flex; align-items: center; gap: 12px;
+      margin: 20px 0;
+    }
+    .divider span {
+      font-family: var(--mono); font-size: 10px;
+      letter-spacing: 2px; color: var(--text-dim); text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .divider::before, .divider::after {
+      content: ''; flex: 1; height: 1px; background: var(--border);
+    }
+
+    /* ── FINAL SUMMARY ── */
+    .final-summary {
+      background: linear-gradient(135deg, rgba(61,220,132,0.06), rgba(91,156,246,0.04));
+      border: 1px solid rgba(61,220,132,0.22);
+      border-radius: 8px; padding: 22px;
+    }
+    .final-summary h4 {
+      font-family: var(--serif); font-size: 20px;
+      color: var(--green); margin-bottom: 14px;
+    }
+
+    /* ── ERROR BOX ── */
+    .error-box {
+      background: rgba(255,107,107,0.07);
+      border: 1px solid rgba(255,107,107,0.25);
+      border-radius: 8px; padding: 18px 20px;
+      color: var(--red); font-family: var(--mono); font-size: 13px;
+      line-height: 1.7;
+    }
+    .error-box strong { font-size: 14px; }
+
+    /* ── EMPTY STATE ── */
+    .empty-state {
+      text-align: center; padding: 72px 24px;
+      color: var(--text-dim);
+    }
+    .empty-icon {
+      font-size: 52px; margin-bottom: 18px; opacity: 0.3;
+      font-family: var(--mono);
+    }
+    .empty-state h3 {
+      font-family: var(--serif); font-size: 24px;
+      color: var(--text); margin-bottom: 10px;
+    }
+    .empty-state p { font-size: 14px; line-height: 1.6; max-width: 380px; margin: 0 auto; }
+
+    /* ── FOOTER ── */
+    footer {
+      margin-top: 72px; padding: 26px 0;
+      border-top: 1px solid var(--border);
+      text-align: center;
+      font-family: var(--mono); font-size: 11px;
+      color: var(--text-dim); letter-spacing: 1px;
+    }
+
+    /* ── SCROLLBAR ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- ══ HEADER ══ -->
+  <header>
+    <div class="header-left">
+      <div class="header-badge">⊢ Formal Languages &amp; Automata Theory</div>
+      <h1>CFG <em>Simplifier</em></h1>
+      <p>An interactive tool that walks through context-free grammar simplification step-by-step — removing useless symbols, null productions, and unit productions.</p>
+    </div>
+    <div class="header-steps">
+      <div class="hstep"><div class="hstep-dot" style="background:var(--amber)"></div>Remove non-generating symbols</div>
+      <div class="hstep"><div class="hstep-dot" style="background:var(--green)"></div>Remove non-reachable symbols</div>
+      <div class="hstep"><div class="hstep-dot" style="background:var(--blue)"></div>Eliminate null (ε) productions</div>
+      <div class="hstep"><div class="hstep-dot" style="background:var(--purple)"></div>Eliminate unit productions</div>
+    </div>
+  </header>
+
+  <!-- ══ MAIN LAYOUT ══ -->
+  <div class="layout">
+
+    <!-- ─ INPUT PANEL ─ -->
+    <div class="sticky-panel">
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Grammar Input</span>
+        </div>
+        <div class="panel-body">
+          <div class="form-group">
+            <label>Start Symbol</label>
+            <input type="text" id="startSymbol" value="S" maxlength="10" />
+          </div>
+          <div class="form-group">
+            <label>Productions</label>
+            <textarea id="productions" spellcheck="false">S -> aA | B
+A -> b | ε
+B -> A | C
+C -> c</textarea>
+            <div class="hint">
+              One rule per line &nbsp;·&nbsp; Use <code>|</code> for alternatives.<br>
+              Non-terminals start with uppercase (e.g. <code>S</code>, <code>A1</code>).<br>
+              Use <code class="eps">ε</code>, <code class="eps">eps</code>, or <code class="eps">epsilon</code> for empty string.
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="simplify()">▶ &nbsp;Simplify Grammar</button>
+          <button class="btn btn-ghost" onclick="loadExample()">↺ &nbsp;Load Next Example</button>
+          <button class="btn btn-ghost" onclick="clearAll()">✕ &nbsp;Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─ OUTPUT PANEL ─ -->
+    <div id="output">
+      <div class="empty-state">
+        <div class="empty-icon">⊢</div>
+        <h3>Enter a Grammar</h3>
+        <p>Define your context-free grammar in the input panel, then click "Simplify Grammar" to observe each transformation step.</p>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>CFG Simplifier &nbsp;·&nbsp; Formal Language Theory Educational Tool &nbsp;·&nbsp; All transformations computed in-browser</footer>
+</div>
+
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  PARSER  ─ converts raw text input into internal representation
+// ═══════════════════════════════════════════════════════════════
+
+function parseGrammar(input, startSymbol) {
+  const productions = {};
+  const errors = [];
+  const lines = input.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+
+  for (const line of lines) {
+    const match = line.match(/^([A-Z][A-Za-z0-9']*)\s*->\s*(.+)$/);
+    if (!match) { errors.push(`Invalid production syntax: "${line}"`); continue; }
+    const nt = match[1];
+    const rhs = match[2];
+    if (!productions[nt]) productions[nt] = [];
+    for (const alt of rhs.split('|').map(a => a.trim())) {
+      productions[nt].push(parseRHS(alt));
+    }
+  }
+
+  if (Object.keys(productions).length === 0) {
+    errors.push('No productions found. Please enter at least one production rule.');
+  } else if (!productions[startSymbol]) {
+    errors.push(`Start symbol "${startSymbol}" has no production rules defined.`);
+  }
+
+  return { productions, errors };
+}
+
+function parseRHS(str) {
+  str = str.trim();
+  if (!str || str === 'ε' || str.toLowerCase() === 'eps' || str.toLowerCase() === 'epsilon') return ['ε'];
+  const result = [];
+  let i = 0;
+  while (i < str.length) {
+    if (str[i] === ' ') { i++; continue; }
+    if (str[i] === 'ε') { result.push('ε'); i++; continue; }
+    if (str[i] >= 'A' && str[i] <= 'Z') {
+      // NT: uppercase letter followed by lowercase/digits/apostrophe
+      let j = i + 1;
+      while (j < str.length && /[a-z0-9']/.test(str[j])) j++;
+      result.push(str.slice(i, j));
+      i = j;
+    } else {
+      result.push(str[i]); i++;
+    }
+  }
+  return result.length > 0 ? result : ['ε'];
+}
+
+const isNT  = sym => sym !== 'ε' && /^[A-Z]/.test(sym);
+const isEps = alt => alt.length === 1 && alt[0] === 'ε';
+
+function cloneProds(p) {
+  const r = {};
+  for (const [k, v] of Object.entries(p)) r[k] = v.map(a => [...a]);
+  return r;
+}
+
+function dedupAlts(alts) {
+  const seen = new Set();
+  return alts.filter(a => { const k = a.join('\x00'); return seen.has(k) ? false : (seen.add(k), true); });
+}
+
+function prodStr(alt) { return isEps(alt) ? 'ε' : alt.join(''); }
+
+
+// ═══════════════════════════════════════════════════════════════
+//  STEP 1A  ─ Remove Non-Generating Symbols
+// ═══════════════════════════════════════════════════════════════
+
+function findGenerating(prods) {
+  const gen = new Set();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [nt, alts] of Object.entries(prods)) {
+      if (gen.has(nt)) continue;
+      if (alts.some(alt => isEps(alt) || alt.every(s => !isNT(s) || gen.has(s)))) {
+        gen.add(nt); changed = true;
+      }
+    }
+  }
+  return gen;
+}
+
+function removeNonGenerating(prods) {
+  const gen = findGenerating(prods);
+  const newP = {};
+  for (const [nt, alts] of Object.entries(prods)) {
+    if (!gen.has(nt)) continue;
+    const filtered = alts.filter(alt => isEps(alt) || alt.every(s => !isNT(s) || gen.has(s)));
+    if (filtered.length) newP[nt] = filtered;
+  }
+  return { prods: newP, generating: gen };
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  STEP 1B  ─ Remove Non-Reachable Symbols
+// ═══════════════════════════════════════════════════════════════
+
+function findReachable(prods, start) {
+  const reach = new Set([start]);
+  const q = [start];
+  while (q.length) {
+    const nt = q.shift();
+    for (const alt of (prods[nt] || [])) {
+      for (const s of alt) {
+        if (isNT(s) && !reach.has(s)) { reach.add(s); q.push(s); }
+      }
+    }
+  }
+  return reach;
+}
+
+function removeNonReachable(prods, start) {
+  const reach = findReachable(prods, start);
+  const newP = {};
+  for (const nt of Object.keys(prods)) {
+    if (reach.has(nt)) newP[nt] = prods[nt];
+  }
+  return { prods: newP, reachable: reach };
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  STEP 2  ─ Eliminate Null Productions
+// ═══════════════════════════════════════════════════════════════
+
+function findNullable(prods) {
+  const null_ = new Set();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [nt, alts] of Object.entries(prods)) {
+      if (!null_.has(nt) && alts.some(alt => isEps(alt) || alt.every(s => null_.has(s)))) {
+        null_.add(nt); changed = true;
+      }
+    }
+  }
+  return null_;
+}
+
+function expandNullable(alt, nullable) {
+  const nullPos = alt.reduce((acc, s, i) => (isNT(s) && nullable.has(s) ? [...acc, i] : acc), []);
+  const results = new Set();
+  for (let mask = 0; mask < (1 << nullPos.length); mask++) {
+    const remove = new Set(nullPos.filter((_, j) => mask & (1 << j)));
+    const ne = alt.filter((_, i) => !remove.has(i));
+    results.add(JSON.stringify(ne.length ? ne : ['ε']));
+  }
+  return [...results].map(s => JSON.parse(s));
+}
+
+function eliminateNull(prods, start) {
+  const nullable = findNullable(prods);
+  const newP = {};
+  for (const [nt, alts] of Object.entries(prods)) {
+    newP[nt] = [];
+    for (const alt of alts) {
+      if (isEps(alt)) continue;
+      for (const e of expandNullable(alt, nullable)) {
+        if (!isEps(e)) newP[nt].push(e);
+      }
+    }
+    newP[nt] = dedupAlts(newP[nt]);
+  }
+  if (nullable.has(start)) {
+    if (!newP[start]) newP[start] = [];
+    newP[start].push(['ε']);
+  }
+  for (const nt of Object.keys(newP)) {
+    if (!newP[nt].length) delete newP[nt];
+  }
+  return { prods: newP, nullable };
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  STEP 3  ─ Eliminate Unit Productions
+// ═══════════════════════════════════════════════════════════════
+
+function findUnitPairs(prods) {
+  const pairs = new Set(Object.keys(prods).map(n => `${n}|${n}`));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [nt, alts] of Object.entries(prods)) {
+      for (const alt of alts) {
+        if (alt.length === 1 && isNT(alt[0])) {
+          const b = alt[0];
+          for (const p of [...pairs]) {
+            const [pa, pb] = p.split('|');
+            if (pa === b) {
+              const k = `${nt}|${pb}`;
+              if (!pairs.has(k)) { pairs.add(k); changed = true; }
+            }
+          }
+          const k = `${nt}|${b}`;
+          if (!pairs.has(k)) { pairs.add(k); changed = true; }
+        }
+      }
+    }
+  }
+  return pairs;
+}
+
+function eliminateUnit(prods) {
+  const unitPairs = findUnitPairs(prods);
+  const newP = {};
+  for (const nt of Object.keys(prods)) newP[nt] = [];
+  for (const pair of unitPairs) {
+    const [a, b] = pair.split('|');
+    for (const alt of (prods[b] || [])) {
+      if (!(alt.length === 1 && isNT(alt[0]))) {
+        if (!newP[a]) newP[a] = [];
+        newP[a].push([...alt]);
+      }
+    }
+  }
+  for (const nt of Object.keys(newP)) {
+    newP[nt] = dedupAlts(newP[nt]);
+    if (!newP[nt].length) delete newP[nt];
+  }
+  return { prods: newP, unitPairs };
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  RENDER HELPERS
+// ═══════════════════════════════════════════════════════════════
+
+function renderGrammar(prods, start, otherProds = null, mode = null, boxCls = '') {
+  const nts = Object.keys(prods).sort((a, b) => {
+    if (a === start) return -1; if (b === start) return 1; return a.localeCompare(b);
+  });
+  let html = `<div class="grammar-box ${boxCls}">`;
+  if (!nts.length) {
+    html += '<span style="color:var(--red)">∅ — empty grammar</span>';
+  }
+  for (const nt of nts) {
+    html += `<div class="prod-line">`;
+    html += `<span class="s-nt">${nt}</span><span class="s-arrow">&nbsp;→&nbsp;</span>`;
+    const parts = prods[nt].map((alt, i) => {
+      let cls = 's-same';
+      if (otherProds) {
+        const otherStrs = (otherProds[nt] || []).map(a => prodStr(a));
+        const thisStr = prodStr(alt);
+        if (mode === 'after'  && !otherStrs.includes(thisStr)) cls = 's-new';
+        if (mode === 'before' && !otherStrs.includes(thisStr)) cls = 's-removed';
+      }
+      return `<span class="${cls}">${renderAlt(alt)}</span>`;
+    });
+    html += parts.join('<span class="s-arrow"> | </span>');
+    html += `</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderAlt(alt) {
+  if (isEps(alt)) return `<span class="s-eps">ε</span>`;
+  return alt.map(s => {
+    if (s === 'ε') return `<span class="s-eps">ε</span>`;
+    return isNT(s) ? `<span class="s-nt">${s}</span>` : `<span class="s-term">${s}</span>`;
+  }).join('');
+}
+
+function tags(items, cls) {
+  if (!items.length) return `<span class="tag t-dim">∅ none</span>`;
+  return items.map(x => `<span class="tag ${cls}">${x}</span>`).join('');
+}
+
+function toggleStep(id) {
+  const body = document.getElementById('sb-' + id);
+  const icon = document.getElementById('si-' + id);
+  const head = document.getElementById('sh-' + id);
+  const open = body.classList.toggle('open');
+  icon.classList.toggle('open', open);
+  head.classList.toggle('open', open);
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  MAIN
+// ═══════════════════════════════════════════════════════════════
+
+function simplify() {
+  const start = document.getElementById('startSymbol').value.trim();
+  const raw   = document.getElementById('productions').value.trim();
+
+  if (!start) {
+    document.getElementById('output').innerHTML =
+      `<div class="error-box"><strong>⚠ Error</strong><br><br>Please provide a start symbol.</div>`;
+    return;
+  }
+
+  const { productions: orig, errors } = parseGrammar(raw, start);
+  if (errors.length) {
+    document.getElementById('output').innerHTML =
+      `<div class="error-box"><strong>⚠ Parse Error</strong><br><br>${errors.join('<br>')}</div>`;
+    return;
+  }
+
+  // ── Run transformations ──
+  let cur = orig;
+
+  const r1a  = removeNonGenerating(cur);
+  const p1a  = cloneProds(cur); cur = r1a.prods;
+
+  const r1b  = removeNonReachable(cur, start);
+  const p1b  = cloneProds(cur); cur = r1b.prods;
+
+  const r2   = eliminateNull(cur, start);
+  const p2   = cloneProds(cur); cur = r2.prods;
+
+  const r3   = eliminateUnit(cur);
+  const p3   = cloneProds(cur); cur = r3.prods;
+
+  const nonGen   = Object.keys(orig).filter(n => !r1a.generating.has(n));
+  const nonReach = Object.keys(p1b).filter(n => !r1b.reachable.has(n));
+  const nullable = [...r2.nullable];
+  const unitPairs = [...r3.unitPairs].filter(p => { const [a,b]=p.split('|'); return a!==b; });
+
+  // ── Build step cards ──
+  const steps = [
+    {
+      id:'s0', numCls:'num-amber', num:'0',
+      title:'Original Grammar',
+      desc:'The input grammar as entered — unmodified.',
+      opened: false,
+      render: () => `
+        <div class="explanation">
+          This is the <strong>input grammar</strong> G = (V, Σ, R, ${start}).
+          The simplification procedure will now be applied in three phases.
+        </div>
+        <div class="tag-row">
+          <span class="tag t-amber">Start: ${start}</span>
+          <span class="tag t-blue">Non-terminals: ${Object.keys(orig).join(', ')}</span>
+          <span class="tag t-dim">Productions: ${Object.values(orig).reduce((s,a)=>s+a.length,0)}</span>
+        </div>
+        ${renderGrammar(orig, start)}
+      `
+    },
+    {
+      id:'s1a', numCls:'num-green', num:'1',
+      title:'Remove Non-Generating Symbols',
+      desc:'Eliminate symbols that cannot derive any string of terminals.',
+      opened: false,
+      render: () => `
+        <div class="explanation">
+          A non-terminal is <strong>generating</strong> if it can derive at least one terminal string.
+          Terminals are always generating. We iteratively mark NTs as generating until a fixpoint is reached.
+          Productions involving non-generating symbols are completely removed.
+        </div>
+        <div class="set-box">
+          <span class="set-label">Generating</span>
+          ${tags([...r1a.generating], 't-green')}
+        </div>
+        ${nonGen.length ? `<div class="set-box">
+          <span class="set-label">Removed (non-generating)</span>
+          ${tags(nonGen.map(x=>'✕ '+x), 't-red')}
+        </div>` : `<div class="set-box"><span class="tag t-green">✓ All symbols are generating — no changes</span></div>`}
+        <div class="compare-grid">
+          <div>
+            <div class="compare-label">Before</div>
+            ${renderGrammar(p1a, start, r1a.prods, 'before', 'before')}
+          </div>
+          <div>
+            <div class="compare-label">After</div>
+            ${renderGrammar(r1a.prods, start, p1a, 'after', 'after')}
+          </div>
+        </div>
+      `
+    },
+    {
+      id:'s1b', numCls:'num-green', num:'2',
+      title:'Remove Non-Reachable Symbols',
+      desc:'Eliminate symbols unreachable from the start symbol.',
+      opened: false,
+      render: () => `
+        <div class="explanation">
+          A symbol is <strong>reachable</strong> if it appears in some sentential form derivable from the start symbol.
+          We perform a graph traversal from <strong>${start}</strong>, following all production right-hand sides.
+          Non-terminals never visited are unreachable and removed.
+        </div>
+        <div class="set-box">
+          <span class="set-label">Reachable from ${start}</span>
+          ${tags([...r1b.reachable], 't-blue')}
+        </div>
+        ${nonReach.length ? `<div class="set-box">
+          <span class="set-label">Removed (non-reachable)</span>
+          ${tags(nonReach.map(x=>'✕ '+x), 't-red')}
+        </div>` : `<div class="set-box"><span class="tag t-blue">✓ All symbols are reachable — no changes</span></div>`}
+        <div class="compare-grid">
+          <div>
+            <div class="compare-label">Before</div>
+            ${renderGrammar(p1b, start, r1b.prods, 'before', 'before')}
+          </div>
+          <div>
+            <div class="compare-label">After</div>
+            ${renderGrammar(r1b.prods, start, p1b, 'after', 'after')}
+          </div>
+        </div>
+      `
+    },
+    {
+      id:'s2', numCls:'num-blue', num:'3',
+      title:'Eliminate Null (ε) Productions',
+      desc:'Remove ε-productions by systematically adding compensating rules.',
+      opened: false,
+      render: () => `
+        <div class="explanation">
+          A <strong>nullable</strong> symbol derives ε directly or through other nullable symbols.
+          For every production containing nullable symbols, new productions are added for each
+          subset of nullable positions being omitted. All bare ε-productions are then deleted.
+          Exception: if ${start} is nullable, we keep <em>${start} → ε</em>.
+        </div>
+        <div class="set-box">
+          <span class="set-label">Nullable symbols</span>
+          ${nullable.length ? tags(nullable, 't-purple') : `<span class="tag t-dim">None — grammar has no null productions</span>`}
+        </div>
+        <div class="compare-grid">
+          <div>
+            <div class="compare-label">Before</div>
+            ${renderGrammar(p2, start, r2.prods, 'before', 'before')}
+          </div>
+          <div>
+            <div class="compare-label">After</div>
+            ${renderGrammar(r2.prods, start, p2, 'after', 'after')}
+          </div>
+        </div>
+      `
+    },
+    {
+      id:'s3', numCls:'num-purple', num:'4',
+      title:'Eliminate Unit Productions',
+      desc:'Remove A → B rules (single non-terminal RHS) by inlining derivations.',
+      opened: false,
+      render: () => `
+        <div class="explanation">
+          A <strong>unit production</strong> has exactly one non-terminal on the right-hand side.
+          We compute all <em>unit pairs</em> (A, B) — meaning A derives B through a chain of unit steps.
+          For each pair (A, B) and each non-unit production B → α, we add A → α, then remove all unit productions.
+        </div>
+        ${unitPairs.length ? `
+          <div class="set-box" style="flex-direction:column;align-items:flex-start;">
+            <span class="set-label" style="margin-bottom:8px;">Non-trivial unit pairs (A, B) — A ⇒* B:</span>
+            <div style="display:flex;flex-wrap:wrap;gap:7px;">
+              ${unitPairs.map(p=>{const[a,b]=p.split('|');return`<span class="tag t-purple">(${a}, ${b})</span>`;}).join('')}
+            </div>
+          </div>` : `<div class="set-box"><span class="tag t-blue">✓ No unit productions — no changes needed</span></div>`}
+        <div class="compare-grid">
+          <div>
+            <div class="compare-label">Before</div>
+            ${renderGrammar(p3, start, r3.prods, 'before', 'before')}
+          </div>
+          <div>
+            <div class="compare-label">After</div>
+            ${renderGrammar(r3.prods, start, p3, 'after', 'after')}
+          </div>
+        </div>
+      `
+    },
+    {
+      id:'sfin', numCls:'num-green', num:'✓',
+      title:'Simplified Grammar',
+      desc:'The final grammar after all simplification steps.',
+      opened: true,
+      render: () => `
+        <div class="final-summary">
+          <h4>✓ Simplification Complete</h4>
+          <div class="tag-row" style="margin-bottom:18px;">
+            <span class="tag t-amber">Start: ${start}</span>
+            <span class="tag t-green">Non-terminals: ${Object.keys(cur).join(', ') || '—'}</span>
+            <span class="tag t-dim">Productions: ${Object.values(cur).reduce((s,a)=>s+a.length,0)}</span>
+          </div>
+          ${renderGrammar(cur, start, null, null, 'final')}
+        </div>
+      `
+    }
+  ];
+
+  let html = '<div class="steps-container">';
+  for (const s of steps) {
+    html += `
+      <div class="step-card">
+        <div class="step-header ${s.opened?'open':''}" id="sh-${s.id}" onclick="toggleStep('${s.id}')">
+          <div class="step-num ${s.numCls}">${s.num}</div>
+          <div class="step-info">
+            <h3>${s.title}</h3>
+            <p>${s.desc}</p>
+          </div>
+          <div class="step-chevron ${s.opened?'open':''}" id="si-${s.id}">▾</div>
+        </div>
+        <div class="step-body ${s.opened?'open':''}" id="sb-${s.id}">
+          ${s.render()}
+        </div>
+      </div>`;
+  }
+  html += '</div>';
+  document.getElementById('output').innerHTML = html;
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  EXAMPLES
+// ═══════════════════════════════════════════════════════════════
+
+const EXAMPLES = [
+  { start:'S', prods:`S -> aA | B\nA -> b | ε\nB -> A | C\nC -> c` },
+  { start:'S', prods:`S -> AB | a\nA -> BC | ε\nB -> b | ε\nC -> c | D\nD -> d` },
+  { start:'S', prods:`S -> AB | a\nA -> a | B\nB -> b\nC -> d` },
+  { start:'S', prods:`S -> aABC\nA -> BC | ε\nB -> bB | ε\nC -> c` },
+];
+let exIdx = 1;
+
+function loadExample() {
+  const ex = EXAMPLES[exIdx % EXAMPLES.length];
+  document.getElementById('startSymbol').value = ex.start;
+  document.getElementById('productions').value = ex.prods;
+  exIdx++;
+}
+
+function clearAll() {
+  document.getElementById('startSymbol').value = 'S';
+  document.getElementById('productions').value = '';
+  document.getElementById('output').innerHTML = `
+    <div class="empty-state">
+      <div class="empty-icon">⊢</div>
+      <h3>Enter a Grammar</h3>
+      <p>Define your context-free grammar in the input panel, then click "Simplify Grammar" to observe each transformation step.</p>
+    </div>`;
+}
+</script>
+</body>
+</html>
